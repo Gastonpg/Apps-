@@ -75,3 +75,37 @@ jobs:
           find . -type f \( -name '*.ifr.txt' -o -name 'ifrdump.txt' \) -print0 | xargs -0 -r grep -Ein -C 5 'virtualization|intel vt|vt-x|vmx|virtual machine|processor' | head -n 300 || true
           echo '=== IFR output files ==='
           find . -type f \( -name '*.ifr.txt' -o -name 'ifrdump.txt' \) -printf '%s %p\n' | sort -nr | head -n 80 || true
+      - name: Read Setup variable and map IFR VarStore
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('bios-original.bin.dump')
+          print('=== Setup NVAR byte at offset 0x2E ===')
+          for p in sorted(root.rglob('body.bin')):
+              s = str(p)
+              if 'NVAR store/' in s and '/Setup/' in s:
+                  d = p.read_bytes()
+                  value = d[0x2E] if len(d) > 0x2E else None
+                  print(f'{p}\n  size={len(d)} byte[0x2E]={value!r} hex={value:02X}' if value is not None else f'{p}\n  size={len(d)} too short')
+                  info = p.parent / 'info.txt'
+                  if info.exists():
+                      print('  info:', info.read_text(errors='replace').replace('\n',' | '))
+          print('=== Setup NVAR headers ===')
+          for p in sorted(root.rglob('header.bin')):
+              if 'NVAR store/' in str(p) and '/Setup/' in str(p):
+                  print(f'{p}: {p.read_bytes().hex(" ")}')
+          print('=== Setup IFR VarStore declarations and VT-x form ===')
+          for p in sorted(root.rglob('*.uefi.ifr.txt')):
+              lines = p.read_text(errors='replace').splitlines()
+              matches = [i for i, line in enumerate(lines) if 'VarStore' in line or 'Intel Virtualization Technology' in line or 'Intel VT-x Technology' in line]
+              if matches:
+                  print(f'--- {p} ---')
+                  shown = set()
+                  for i in matches:
+                      for k in range(max(0,i-2), min(len(lines),i+4)):
+                          if k not in shown:
+                              print(f'{k+1}: {lines[k]}')
+                              shown.add(k)
+          PY
