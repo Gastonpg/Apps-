@@ -148,3 +148,27 @@ jobs:
                           if term in line:
                               print(f'{i+1}: {line}')
           PY
+
+      - name: Decode VT-x menu visibility dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('bios-original.bin.dump')
+          for p in sorted(root.rglob('*.uefi.ifr.txt')):
+              lines=p.read_text(errors='replace').splitlines()
+              if not any('Intel Virtualization Technology' in x for x in lines):
+                  continue
+              print(f'=== {p} ===')
+              for i,line in enumerate(lines):
+                  if 'QuestionId: 0x11D' in line or 'QuestionId: 0xE9' in line:
+                      print(f'QUESTION DEF {i+1}: {line}')
+                      for k in range(i+1,min(len(lines),i+4)):
+                          print(f'  {k+1}: {lines[k]}')
+              for i,line in enumerate(lines):
+                  if 'Intel Virtualization Technology' in line:
+                      print('=== VT-x setting context ===')
+                      for k in range(max(0,i-12),min(len(lines),i+5)):
+                          print(f'{k+1}: {lines[k]}')
+          PY
