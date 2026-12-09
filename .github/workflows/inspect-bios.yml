@@ -109,3 +109,42 @@ jobs:
                               print(f'{k+1}: {lines[k]}')
                               shown.add(k)
           PY
+
+      - name: Read Setup variable bytes and hidden-option gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          root = Path('bios-original.bin.dump')
+          print('=== Setup NVAR payloads ===')
+          for p in sorted(root.rglob('body.bin')):
+              if 'NVAR store/' not in str(p) or not p.parent.name.endswith(' Setup'):
+                  continue
+              d = p.read_bytes()
+              val = d[0x2E] if len(d) > 0x2E else None
+              print(f'FILE: {p}')
+              print(f'SIZE={len(d)} SHA256={hashlib.sha256(d).hexdigest()}')
+              if val is not None:
+                  print(f'BYTE_0x2E={val} (0x{val:02X})')
+              print('FIRST_64=' + d[:64].hex(' '))
+              for meta in (p.parent/'header.bin', p.parent/'info.txt'):
+                  if meta.exists():
+                      raw=meta.read_bytes()
+                      print(f'{meta.name}={raw.hex(" ") if meta.suffix==".bin" else raw.decode(errors="replace").replace(chr(10)," | ")}')
+          print('=== Setup IFR option and visibility condition ===')
+          for p in sorted(root.rglob('*.uefi.ifr.txt')):
+              lines = p.read_text(errors='replace').splitlines()
+              indices = [i for i, line in enumerate(lines) if 'Intel Virtualization Technology' in line]
+              if indices:
+                  print(f'FILE: {p}')
+                  for i in indices:
+                      for k in range(max(0,i-8), min(len(lines),i+8)):
+                          print(f'{k+1}: {lines[k]}')
+                  print('=== Related condition-variable question definitions ===')
+                  for term in ['0x11D','0xE9']:
+                      for i,line in enumerate(lines):
+                          if term in line:
+                              print(f'{i+1}: {line}')
+          PY
