@@ -71,3 +71,27 @@ jobs:
           find . -type f -name '*.ifr.txt' -print0 | xargs -0 -r grep -Ein -C 5 'virtualization|intel vt|vt-x|vmx|virtual machine|processor' | head -n 300 || true
           echo '=== All IFR output files ==='
           find . -type f -name '*.ifr.txt' -printf '%s %p\n' | sort -nr | head -n 100 || true
+
+          echo '=== Build legacy Universal IFR Extractor for older EFI/UEFI forms ==='
+          git clone -q --depth 1 https://github.com/therealgudv1n/Universal-IFR-Extractor-Linux.git /tmp/ifr-legacy
+          make -s -C /tmp/ifr-legacy
+          LEGACY_IFR='/tmp/ifr-legacy/build/ifrextractor'
+          echo '=== Legacy IFR scan: whole BIOS image ==='
+          mkdir -p /tmp/ifr-full
+          (cd /tmp/ifr-full && "$LEGACY_IFR" "$GITHUB_WORKSPACE/bios-original.bin" || true)
+          if [ -f /tmp/ifr-full/ifrdump.txt ]; then
+            grep -Ein -C 5 'virtualization|intel vt|vt-x|vmx|virtual machine|processor|setup' /tmp/ifr-full/ifrdump.txt | head -n 300 || true
+            echo '=== Whole-image IFR report size ==='
+            wc -c /tmp/ifr-full/ifrdump.txt
+          fi
+          echo '=== Legacy IFR scan: Setup PE32 modules ==='
+          n=0
+          while IFS= read -r module; do
+            n=$((n+1))
+            mkdir -p "/tmp/ifr-module-$n"
+            (cd "/tmp/ifr-module-$n" && "$LEGACY_IFR" "$GITHUB_WORKSPACE/$module" || true)
+            if [ -f "/tmp/ifr-module-$n/ifrdump.txt" ]; then
+              echo "--- module $n: $module ---"
+              grep -Ein -C 4 'virtualization|intel vt|vt-x|vmx|virtual machine|processor|setup' "/tmp/ifr-module-$n/ifrdump.txt" | head -n 180 || true
+            fi
+          done < /tmp/setup-modules.txt
