@@ -56,4 +56,10 @@ jobs:
           echo '=== Virtualization-related IFR entries ==='
           find bios-original.bin.dump -type f -name '*.ifr.txt' -print0 | xargs -0 -r grep -Ein -C 5 'virtualization|intel vt|vt-x|vmx|virtual machine|processor' | head -n 240 || true
           echo '=== IFR output files ==='
-          find bios-original.bin.dump -type f -name '*.ifr.txt' -printf '%s %p\n' | sort -nr | head -n 40
+          find bios-original.bin.dump -type f -name '*.ifr.txt' -printf '%s %p\n' | sort -nr | head -n 40          echo '=== Scan the entire BIOS image for HII/IFR packages ==='
+          "$IFR" bios-original.bin list || true
+          "$IFR" bios-original.bin all || true
+          echo '=== All virtualization-related IFR entries ==='
+          find . -type f -name '*.ifr.txt' -print0 | xargs -0 -r grep -Ein -C 5 'virtualization|intel vt|vt-x|vmx|virtual machine|processor' | head -n 300 || true
+          echo '=== All IFR output files ==='
+          find . -type f -name '*.ifr.txt' -printf '%s %p\n' | sort -nr | head -n 100
