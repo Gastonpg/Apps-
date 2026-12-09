@@ -1,0 +1,55 @@
+name: Inspect BIOS image
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'bios-original.bin'
+      - '.github/workflows/inspect-bios.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Download UEFIExtract
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://github.com/LongSoft/UEFITool/releases/download/A76/UEFIExtract_NE_A76_x64_linux.zip' -o /tmp/uefiextract.zip
+          mkdir -p /tmp/uefiextract
+          unzip -q /tmp/uefiextract.zip -d /tmp/uefiextract
+          EXTRACTOR="$(find /tmp/uefiextract -type f -name UEFIExtract | head -n 1)"
+          test -n "$EXTRACTOR"
+          chmod +x "$EXTRACTOR"
+          echo "UEFIExtract=$EXTRACTOR"
+      - name: Parse firmware structure and scan setup strings
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRACTOR="$(find /tmp/uefiextract -type f -name UEFIExtract | head -n 1)"
+          "$EXTRACTOR" bios-original.bin
+          echo '=== BIOS SHA256 and size ==='
+          sha256sum bios-original.bin
+          stat -c '%s bytes' bios-original.bin
+          echo '=== Setup-related report entries ==='
+          grep -Ein 'setup|amisetup|amitse|hii|formset|virtualization|vmx|cpu configuration' bios-original.bin.report.txt | head -n 160 || true
+          echo '=== Dumped modules with setup/virtualization strings (ASCII or UTF-16LE) ==='
+          python3 - <<'PY'
+          from pathlib import Path
+          terms = ['setup', 'amisetup', 'amitse', 'virtualization', 'intel virtualization', 'vmx', 'vt-x', 'cpu configuration']
+          root = Path('bios-original.bin.dump')
+          if not root.exists():
+              print('Dump directory not found')
+          else:
+              for p in root.rglob('*'):
+                  if not p.is_file():
+                      continue
+                  data = p.read_bytes().lower()
+                  hits = [t for t in terms if t.encode() in data or t.encode('utf-16le') in data]
+                  if hits:
+                      print(f'{p}: {", ".join(hits)}')
+          PY
+          echo '=== Dump file inventory (first 100 files) ==='
+          find bios-original.bin.dump -type f -printf '%s %p\n' | sort -nr | head -n 100 || true
