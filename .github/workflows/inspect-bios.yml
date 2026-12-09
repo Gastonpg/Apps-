@@ -18,21 +18,13 @@ jobs:
         run: |
           set -euo pipefail
           curl -fSL 'https://github.com/LongSoft/UEFITool/releases/download/A76/UEFIExtract_NE_A76_x64_linux.zip' -o /tmp/uefiextract.zip
-          echo '=== Downloaded archive ==='
-          ls -lh /tmp/uefiextract.zip
-          file /tmp/uefiextract.zip
-          echo '=== Archive contents ==='
-          unzip -l /tmp/uefiextract.zip | head -n 50
           mkdir -p /tmp/uefiextract
-          unzip -o /tmp/uefiextract.zip -d /tmp/uefiextract
-          echo '=== Extracted files ==='
-          find /tmp/uefiextract -maxdepth 3 -type f -printf '%p\n'
+          unzip -oq /tmp/uefiextract.zip -d /tmp/uefiextract
           EXTRACTOR="$(find /tmp/uefiextract -type f -iname '*uefiextract*' | head -n 1)"
           test -n "$EXTRACTOR"
           chmod +x "$EXTRACTOR"
           echo "UEFIExtract=$EXTRACTOR"
-          "$EXTRACTOR" --version || true
-      - name: Parse firmware structure and scan setup strings
+      - name: Parse firmware and locate Setup modules
         shell: bash
         run: |
           set -euo pipefail
@@ -41,23 +33,27 @@ jobs:
           echo '=== BIOS SHA256 and size ==='
           sha256sum bios-original.bin
           stat -c '%s bytes' bios-original.bin
-          echo '=== Setup-related report entries ==='
-          grep -Ein 'setup|amisetup|amitse|hii|formset|virtualization|vmx|cpu configuration' bios-original.bin.report.txt | head -n 160 || true
-          echo '=== Dumped modules with setup/virtualization strings (ASCII or UTF-16LE) ==='
-          python3 - <<'PY'
-          from pathlib import Path
-          terms = ['setup', 'amisetup', 'amitse', 'virtualization', 'intel virtualization', 'vmx', 'vt-x', 'cpu configuration']
-          root = Path('bios-original.bin.dump')
-          if not root.exists():
-              print('Dump directory not found')
-          else:
-              for p in root.rglob('*'):
-                  if not p.is_file():
-                      continue
-                  data = p.read_bytes().lower()
-                  hits = [t for t in terms if t.encode() in data or t.encode('utf-16le') in data]
-                  if hits:
-                      print(f'{p}: {", ".join(hits)}')
-          PY
-          echo '=== Dump file inventory (first 100 files) ==='
-          find bios-original.bin.dump -type f -printf '%s %p\n' | sort -nr | head -n 100 || true
+          echo '=== Setup-related firmware report entries ==='
+          grep -Ein 'setup|amisetup|amitse|hii|formset|virtualization|vmx|cpu configuration' bios-original.bin.report.txt | head -n 100 || true
+          echo '=== Setup-related PE32 modules ==='
+          find bios-original.bin.dump -type f -path '*PE32 image section/body.bin' | grep -E '/[0-9]+ (Setup|AMITSE|OemSetupPage)/' | tee /tmp/setup-modules.txt || true
+      - name: Decode IFR forms from Setup modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fSL 'https://github.com/LongSoft/IFRExtractor-RS/releases/download/v1.6.1/ifrextractor_1.6.1_linux.zip' -o /tmp/ifrextractor.zip
+          mkdir -p /tmp/ifrextractor
+          unzip -oq /tmp/ifrextractor.zip -d /tmp/ifrextractor
+          echo '=== IFR extractor files ==='
+          find /tmp/ifrextractor -type f -printf '%p\n'
+          IFR="$(find /tmp/ifrextractor -type f -iname 'ifrextractor*' | head -n 1)"
+          test -n "$IFR"
+          chmod +x "$IFR"
+          while IFS= read -r module; do
+            echo "=== IFR extraction: $module ==="
+            "$IFR" "$module" all || true
+          done < /tmp/setup-modules.txt
+          echo '=== Virtualization-related IFR entries ==='
+          find bios-original.bin.dump -type f -name '*.ifr.txt' -print0 | xargs -0 -r grep -Ein -C 5 'virtualization|intel vt|vt-x|vmx|virtual machine|processor' | head -n 240 || true
+          echo '=== IFR output files ==='
+          find bios-original.bin.dump -type f -name '*.ifr.txt' -printf '%s %p\n' | sort -nr | head -n 40
