@@ -13,22 +13,30 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Download UEFIExtract
+      - name: Download and locate UEFIExtract
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL 'https://github.com/LongSoft/UEFITool/releases/download/A76/UEFIExtract_NE_A76_x64_linux.zip' -o /tmp/uefiextract.zip
+          curl -fSL 'https://github.com/LongSoft/UEFITool/releases/download/A76/UEFIExtract_NE_A76_x64_linux.zip' -o /tmp/uefiextract.zip
+          echo '=== Downloaded archive ==='
+          ls -lh /tmp/uefiextract.zip
+          file /tmp/uefiextract.zip
+          echo '=== Archive contents ==='
+          unzip -l /tmp/uefiextract.zip | head -n 50
           mkdir -p /tmp/uefiextract
-          unzip -q /tmp/uefiextract.zip -d /tmp/uefiextract
-          EXTRACTOR="$(find /tmp/uefiextract -type f -name UEFIExtract | head -n 1)"
+          unzip -o /tmp/uefiextract.zip -d /tmp/uefiextract
+          echo '=== Extracted files ==='
+          find /tmp/uefiextract -maxdepth 3 -type f -printf '%p\n'
+          EXTRACTOR="$(find /tmp/uefiextract -type f -iname '*uefiextract*' | head -n 1)"
           test -n "$EXTRACTOR"
           chmod +x "$EXTRACTOR"
           echo "UEFIExtract=$EXTRACTOR"
+          "$EXTRACTOR" --version || true
       - name: Parse firmware structure and scan setup strings
         shell: bash
         run: |
           set -euo pipefail
-          EXTRACTOR="$(find /tmp/uefiextract -type f -name UEFIExtract | head -n 1)"
+          EXTRACTOR="$(find /tmp/uefiextract -type f -iname '*uefiextract*' | head -n 1)"
           "$EXTRACTOR" bios-original.bin
           echo '=== BIOS SHA256 and size ==='
           sha256sum bios-original.bin
